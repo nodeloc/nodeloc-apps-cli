@@ -182,9 +182,25 @@ async function resolveApp(client, manifest, io) {
 
   io.log(`No app named "${manifest.slug}" yet — creating it.`);
   const created = await client.createApp({
-    app: { slug: manifest.slug, name: manifest.name ?? manifest.slug },
+    app: { slug: manifest.slug, ...namesFrom(manifest) },
   });
   return created.app;
+}
+
+/**
+ * `name` is one string, or one per locale. Given per locale, the English one
+ * (else the first) is the name shown where no translation fits.
+ */
+function namesFrom(manifest) {
+  const declared = manifest.name;
+  if (declared && typeof declared === "object") {
+    return {
+      name: declared.en ?? Object.values(declared)[0] ?? manifest.slug,
+      localized_names: declared,
+    };
+  }
+
+  return { name: declared ?? manifest.slug };
 }
 
 function noteFrom(args) {

@@ -71,7 +71,7 @@ my-game/
 ```jsonc
 {
   "slug": "my-game",
-  "name": "My game",
+  "name": "My game",       // 或按语言给：{"en": "My game", "zh_CN": "我的游戏"}
   "entry": "src/main.js",
   "scopes": ["kv"],
   "surface": "blocks",     // blocks | webview | service
@@ -85,6 +85,8 @@ my-game/
 `surface: "service"` 是没有界面的 app——机器人。它不渲染，也没有可点的东西：由 `triggers` 里的站点事件唤醒，以自己的账号说话，并且由**管理员**把它装到全站或某个分类上，而不是由成员嵌进帖子里。这类 app 用 `--template bot` 起步。
 
 `kind` 决定 app 在目录和侧栏里的归类：`game` 是打开就玩的游戏，`applet` 是嵌在帖子或节点里的小工具，`bot` 是没有界面的机器人。不写的话，service 记为 bot，其余记为 applet；提交后作者也可以在"你的应用"里改。
+
+`name` 按语言给时，读者在侧栏和目录里看到自己语言的名称，没有对应翻译的看到 `en` 那个（没有 `en` 就用第一个）。它只在第一次 `push` 创建 app 时读取；已有的 app 在"你的应用"里改。
 
 `placement` 值得想清楚：`single` 表示全站只应存在一处（有共享排行榜的都属于此类，因为每个安装的共享区是独立的，放两处等于把榜劈成两半）；`many` 适合投票、倒计时、骰子这类每处一份才合理的东西。
 

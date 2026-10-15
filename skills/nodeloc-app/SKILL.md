@@ -16,7 +16,7 @@ Read `app.json` if it exists. If starting fresh: `nodeloc-apps init <slug> --tem
 ```jsonc
 {
   "slug": "my-game",         // lowercase letters, digits, dashes only
-  "name": "My game",
+  "name": "My game",         // or per locale: {"en": "My game", "zh_CN": "我的游戏"}
   "entry": "src/main.js",
   "scopes": ["kv"],          // request the minimum; extra scopes slow review
   "surface": "blocks",       // blocks | webview | service

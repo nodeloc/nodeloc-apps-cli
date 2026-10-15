@@ -340,6 +340,53 @@ describe("commands", () => {
     }
   });
 
+  test("a name given per locale creates the app with its translations", async () => {
+    const dir = await scratch();
+    const cwd = process.cwd();
+    process.chdir(dir);
+
+    let created = null;
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/apps/authoring.json") {
+          res.end(JSON.stringify([]));
+        } else if (req.url === "/apps/authoring/apps.json") {
+          created = JSON.parse(body).app;
+          res.end(JSON.stringify({ app: { id: 7, slug: "dice-roller" } }));
+        } else {
+          res.end(JSON.stringify({ version: { id: 9, version_number: 1 } }));
+        }
+      });
+    });
+
+    try {
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      process.env.NODELOC_APPS_SITE = `http://127.0.0.1:${server.address().port}`;
+      process.env.NODELOC_APPS_API_KEY = "k";
+      process.env.NODELOC_APPS_API_USERNAME = "u";
+
+      await init(["dice-roller"], silentIo);
+      const project = path.join(dir, "dice-roller");
+      const manifest = JSON.parse(await readFile(path.join(project, "app.json"), "utf8"));
+      manifest.name = { zh_CN: "掷骰子", en: "Dice roller" };
+      await writeFile(path.join(project, "app.json"), JSON.stringify(manifest));
+
+      await upload([], silentIo, project);
+
+      assert.equal(created.name, "Dice roller", "English is the name shown by default");
+      assert.deepEqual(created.localized_names, { zh_CN: "掷骰子", en: "Dice roller" });
+    } finally {
+      server.close();
+      process.chdir(cwd);
+      delete process.env.NODELOC_APPS_SITE;
+      delete process.env.NODELOC_APPS_API_KEY;
+      delete process.env.NODELOC_APPS_API_USERNAME;
+    }
+  });
+
   test("dev fails when the entry file is missing", async () => {
     const dir = await scratch();
     await mkdir(path.join(dir, "src"), { recursive: true });
