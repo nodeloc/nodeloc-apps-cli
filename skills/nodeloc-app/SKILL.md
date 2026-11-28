@@ -20,6 +20,7 @@ Read `app.json` if it exists. If starting fresh: `nodeloc-apps init <slug> --tem
   "entry": "src/main.js",
   "scopes": ["kv"],          // request the minimum; privileged ones need an admin
   "surface": "blocks",       // blocks | webview | service
+  "kind": "applet",          // game | applet | bot — which shelf of the directory/sidebar
   "placement": "single",     // single | many
   "triggers": [],            // post_created | post_edited | topic_created
                              // | post_liked | user_created | post_flagged
@@ -28,6 +29,8 @@ Read `app.json` if it exists. If starting fresh: `nodeloc-apps init <slug> --tem
   "pin_installs": false      // true: posts already embedding the app stay on their version
 }
 ```
+
+`kind` is where the directory and sidebar file the app: `game` (played), `applet` (a small program in a post or node), `bot` (no interface). Omitted, a service is a bot and anything else an applet.
 
 **There is no version review.** An upload goes live: the version is approved the
 moment it is submitted (a brand-new app still needs one press of "Publish" on
@@ -192,7 +195,9 @@ Enumerations — using any other value is an error:
 - `variant`: `primary` `secondary` `danger` `flat`
 - `fit`: `contain` `cover` `fill`
 
-Limits: 500 nodes, 32 levels deep, 256 KB serialised. Bundle limit is 512 KB.
+Limits: 500 nodes, 32 levels deep, 256 KB serialised. Bundle limit is 2 MiB (CLI 0.3.1 and later; older versions of the CLI stop at 512 KB).
+
+A large bundle is slow to start: loading the code counts against the handler's time limit, and 2 MiB of it takes a couple of hundred milliseconds before `render` even begins. Ship what the app uses, not what it might.
 
 Build the tree in one `screen(...)` function called from every handler, as the templates do. Duplicating the tree across handlers is how they drift apart.
 
@@ -207,6 +212,8 @@ Reads — always `await`; the data was prefetched before the sandbox started, so
 | `api.points.balance()` | `points` |
 | `api.points.spends()` | `points.spend` — this member's purchases here, last 10 |
 | `api.post.get(id)` / `api.topic.get(id)` | `post.read` — the post and topic this run is about |
+
+Storage limits, for a member's private area and for an install's shared area alike, each counted on its own: **500 keys, 64 KiB per value (as JSON), 1 MiB for the whole area** (keys and stored values together). A write that would break one of them is refused with `E_INVALID_EFFECT` (one value too large) or `E_KV_QUOTA` (too many keys, or the area is full), and the whole batch of effects is dropped with it. Replacing a key counts only the difference, and `kv.delete` always goes through, so a full area can be emptied. Every call loads the whole area into the sandbox before the handler starts — keep it small because it is paid for on every render, not because of the limit.
 
 `api.post.get` answers for the post the invocation concerns and **null for any other id**. That is not a bug to work around: prefetching is what stops an app installed in one place reading across the site.
 
@@ -377,6 +384,7 @@ Run `dev` after every change — it catches what the server would reject anyway 
 |---|---|
 | `E_SCOPE_DENIED` | An effect needed a scope this app was not granted |
 | `E_INVALID_BLOCKS` | Unknown type/attribute, or over the node/depth/size limits |
+| `E_KV_QUOTA` | A `kv.set` / `kv.shared.set` would pass 500 keys or 1 MiB in that area; the detail says which |
 | `E_APP_TIMEOUT` / `E_APP_OUT_OF_MEMORY` | The sandbox killed the call |
 | `E_APP_FAILED` | The handler threw |
 | `E_SCOPE_UNAVAILABLE` | The site has that capability switched off entirely |

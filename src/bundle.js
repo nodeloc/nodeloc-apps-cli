@@ -46,12 +46,15 @@ function defaultImportIn(clause) {
 
 export class BundleError extends Error {}
 
+/** The site's limit on one version's code, checked here so an upload is not wasted on it. */
+export const MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
+
 /**
  * Inlines relative imports depth-first. This is deliberately not a general
  * bundler: apps are small, and a dependency graph an author cannot read in one
  * sitting is a dependency graph a reviewer cannot check.
  */
-export async function bundle(entryPath, { maxBytes = 512 * 1024, seen = new Set() } = {}) {
+export async function bundle(entryPath, { maxBytes = MAX_BUNDLE_BYTES, seen = new Set() } = {}) {
   const resolved = path.resolve(entryPath);
 
   if (seen.has(resolved)) {

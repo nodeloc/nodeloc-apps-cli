@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { bundle, inspect, BundleError } from "../src/bundle.js";
+import { bundle, inspect, BundleError, MAX_BUNDLE_BYTES } from "../src/bundle.js";
 import { createClient, ApiError } from "../src/api.js";
 import { readManifest, readCredentials, ConfigError } from "../src/config.js";
 import { init, dev, playtest, upload } from "../src/commands.js";
@@ -76,6 +76,19 @@ describe("bundle", () => {
       () => bundle(path.join(dir, "main.js"), { maxBytes: 512 }),
       /limit is 512/
     );
+  });
+
+  test("accepts a bundle of exactly 2 MiB and refuses one byte more", async () => {
+    const dir = await scratch();
+    const head = "export function render() {}\n// ";
+    const file = path.join(dir, "main.js");
+
+    await writeFile(file, head + "x".repeat(MAX_BUNDLE_BYTES - head.length));
+    assert.equal(MAX_BUNDLE_BYTES, 2 * 1024 * 1024);
+    assert.equal(Buffer.byteLength(await bundle(file)), MAX_BUNDLE_BYTES);
+
+    await writeFile(file, head + "x".repeat(MAX_BUNDLE_BYTES - head.length + 1));
+    await assert.rejects(() => bundle(file), /limit is 2097152/);
   });
 });
 
