@@ -10,10 +10,10 @@ app 是一个导出若干 handler 的 JS 模块，handler 跑在论坛服务端�
 需要 **Node.js 22 或更高**。
 
 ```bash
-git clone https://github.com/nodeloc/nodeloc-apps-cli.git
-cd nodeloc-apps-cli
-npm install -g .
+npm install -g @nodeloc/apps-cli
 ```
+
+更新到最新版再跑一次同一条命令。想从源码装：克隆本仓库后在目录里 `npm install -g .`。
 
 ## 登录
 
