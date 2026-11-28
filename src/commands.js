@@ -57,8 +57,8 @@ export async function init(args, io) {
     placement: TEMPLATE_PLACEMENT[template],
     // Site events that wake onTrigger. Only meaningful for a service app.
     triggers: TEMPLATE_TRIGGERS[template],
-    // Exact hostnames the app may reach, each approved by a reviewer one at a
-    // time. Needs the "http" scope, and requests are made by the site rather
+    // Exact hostnames the app may reach. The code is not reviewed, but staff
+    // approve each of these one at a time; until then requests to it fail. Needs the "http" scope, and requests are made by the site rather
     // than from inside the sandbox.
     domains: [],
   };
@@ -116,11 +116,56 @@ export async function upload(args, io, cwd = process.cwd()) {
     },
   });
 
-  io.log(`Submitted v${version.version.version_number} for review.`);
+  // Versions are not reviewed: a submitted one is live at once, and every
+  // install of the app moves to it (posts too, unless pin_installs is set).
+  // Older sites still answered "pending" here, so say what the site said.
+  const status = version.version.review_status;
+  if (status === "pending") {
+    io.log(`Submitted v${version.version.version_number}; this site still reviews versions.`);
+  } else {
+    io.log(
+      manifest.pin_installs === true
+        ? `Published v${version.version.version_number}. Bots move to it; posts already embedding the app keep their version (pin_installs).`
+        : `Published v${version.version.version_number}. Every install of the app moves to it.`
+    );
+  }
   if (manifest.scopes?.length) {
     io.log(`Requested permissions: ${manifest.scopes.join(", ")}`);
   }
+  reportDomains(version.domains, io);
   return version;
+}
+
+const DOMAIN_STATES = {
+  approved: "approved",
+  pending: "waiting for staff approval",
+  rejected: "not approved",
+  revoked: "approval revoked",
+};
+
+/**
+ * Outbound hosts are still reviewed one by one, so say where each stands:
+ * until a host is approved, http.fetch to it fails with E_HTTP_DOMAIN_DENIED,
+ * in a playtest as much as in a live install. Returns the printed summary so
+ * a watch session can stay quiet while nothing changes.
+ */
+function reportDomains(domains, io, previous = "") {
+  if (!Array.isArray(domains) || domains.length === 0) {
+    return "";
+  }
+  const lines = domains.map((d) => {
+    const state = DOMAIN_STATES[d.status] ?? d.status;
+    return `  ${d.domain}: ${state}${d.note ? ` (${d.note})` : ""}`;
+  });
+  const summary = lines.join("\n");
+  if (summary === previous) {
+    return summary;
+  }
+  io.log(`External hosts:\n${summary}`);
+  if (domains.some((d) => d.status !== "approved")) {
+    io.log("Requests to hosts that are not approved fail with E_HTTP_DOMAIN_DENIED.");
+  }
+  return summary;
 }
 
 export async function playtest(_args, io, cwd = process.cwd(), { watchFn = watch } = {}) {
@@ -128,10 +173,9 @@ export async function playtest(_args, io, cwd = process.cwd(), { watchFn = watch
   const client = createClient(readCredentials(process.env, await store.load()));
   const app = await resolveApp(client, manifest, io);
 
-  // A push is not a submission. It used to be sent as one, which queued a
-  // review and notified every moderator on the site — and then the one-open-
-  // submission rule refused every save after the first, so a watch session
-  // stopped reaching the site without saying so.
+  // A push is not a submission: a submission goes live and moves every
+  // install to it, a push only changes your own playtest.
+  let domainSummary = "";
   const push = async () => {
     const code = await bundle(path.join(cwd, manifest.entry));
     const { problems } = inspect(code, manifest);
@@ -150,6 +194,7 @@ export async function playtest(_args, io, cwd = process.cwd(), { watchFn = watch
         manifest: declaredFrom(manifest),
       },
     });
+    domainSummary = reportDomains(pushed.domains, io, domainSummary);
     return pushed.install;
   };
 
@@ -225,14 +270,16 @@ function declaredFrom(manifest) {
     // the platform can offer somebody installing your app is a box to type
     // JSON into, which asks them to already know what it wants.
     settings: manifest.settings ?? [],
+    // Set when this version cannot read what the previous one stored: posts
+    // that already embed the app keep their version instead of moving to it.
+    ...(manifest.pin_installs === true ? { pin_installs: true } : {}),
   };
 }
 
 /**
- * The introduction shown on the app's own page, and the one thing a reviewer
- * reads that is not code. Optional: an app without one simply has no such
- * section. It travels with the version rather than the app, so what was
- * approved and what is displayed cannot drift apart.
+ * The introduction shown on the app's own page. Optional: an app without one
+ * simply has no such section. It travels with the version rather than the
+ * app, so the code that runs and the description shown cannot drift apart.
  */
 async function readmeFrom(cwd) {
   try {

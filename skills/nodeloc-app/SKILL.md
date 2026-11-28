@@ -18,15 +18,30 @@ Read `app.json` if it exists. If starting fresh: `nodeloc-apps init <slug> --tem
   "slug": "my-game",         // lowercase letters, digits, dashes only
   "name": "My game",         // or per locale: {"en": "My game", "zh_CN": "我的游戏"}
   "entry": "src/main.js",
-  "scopes": ["kv"],          // request the minimum; extra scopes slow review
+  "scopes": ["kv"],          // request the minimum; privileged ones need an admin
   "surface": "blocks",       // blocks | webview | service
   "placement": "single",     // single | many
   "triggers": [],            // post_created | post_edited | topic_created
                              // | post_liked | user_created | post_flagged
-  "domains": [],             // exact hostnames, each approved one at a time
-  "settings": []             // what the install form asks for; see below
+  "domains": [],             // exact hostnames; staff approve each one separately
+  "settings": [],            // what the install form asks for; see below
+  "pin_installs": false      // true: posts already embedding the app stay on their version
 }
 ```
+
+**There is no version review.** An upload goes live: the version is approved the
+moment it is submitted (a brand-new app still needs one press of "Publish" on
+the site before it appears in the directory), the app gets the ordinary scopes it asks for, and **every
+install of the app moves to it** — every post that embeds it and every node or
+site a bot is installed on — keeping its stored data and settings, without
+running `onInstall` again. Pages that are open re-render. What is still reviewed:
+privileged scopes (an admin grants them) and outbound hosts (below).
+
+So a new version must read the data the old one wrote. When it cannot, set
+`"pin_installs": true` in that version's `app.json`: posts that already embed the
+app keep their old version until someone places it in that post again, while new
+placements and bot installs get the new one. Drop the flag in a later version and
+every post catches up.
 
 **A topic's first post arrives as `topic_created`, never as `post_created`.** The two do not both fire for it, so an app that wants opening posts *and* replies has to subscribe to both. Subscribing to `post_created` alone silently misses every opening post on the forum, with nothing in the logs to say so.
 
@@ -228,9 +243,18 @@ anyone else is `E_NOTIFY_DENIED`.
 `http.fetch` is not a fetch. The sandbox has no network and does not get one: the
 effect asks the **site** to make the request, and the answer arrives later as a
 separate `onFetch` invocation carrying the same `request_id`. Only https, only
-hostnames a reviewer approved for this app, and the response body is capped.
+hostnames staff approved for this app, and the response body is capped.
+
+**Every host in `domains` is reviewed on its own**, even though the code is not.
+A host this app has not had approved goes into the staff review queue the first
+time a version — or a playtest push — asks for it, and `http.fetch` to it fails
+with `E_HTTP_DOMAIN_DENIED` until it is approved, in playtests too. `upload`
+and `playtest` print each host's state (approved, pending, rejected, revoked) and
+the author is notified when staff decide. A rejected or revoked host does **not**
+go back into the queue when you ask again — write to staff instead. No wildcards.
+
 Credentials belong in the install's `config` (an admin sets it), never in the
-bundle a reviewer reads.
+bundle anyone can read.
 
 ## Points: awards and sales
 
@@ -345,7 +369,7 @@ nodeloc-apps upload --note "what changed"
 nodeloc-apps logs       # handler, outcome, duration, error code per call
 ```
 
-Run `dev` after every change — it catches what the server would reject anyway (missing `render`, `eval`, `node:` builtins, browser globals, `fetch`) before a review cycle is spent on it. Prefer `playtest` over `upload` while iterating: an app may only have **one version pending review at a time**.
+Run `dev` after every change — it catches what the server would reject anyway (missing `render`, `eval`, `node:` builtins, browser globals, `fetch`) before it reaches anyone. Prefer `playtest` over `upload` while iterating: an upload goes live at once and moves every existing install to it.
 
 ## Error codes
 
@@ -360,7 +384,7 @@ Run `dev` after every change — it catches what the server would reject anyway 
 | `E_POST_DENIED` | The app's own account may not post there |
 | `E_POST_QUOTA` / `E_POST_TOPIC_QUOTA` | The day's posts are spent |
 | `E_NOTIFY_DENIED` | Notifying somebody this run is not acting for |
-| `E_HTTP_DOMAIN_DENIED` | That host is not on the app's approved list |
+| `E_HTTP_DOMAIN_DENIED` | That host is not approved for this app (pending, rejected or revoked) |
 
 ## Checklist before upload
 
@@ -372,5 +396,6 @@ Run `dev` after every change — it catches what the server would reject anyway 
 - [ ] Anything competitive is decided by the handler, never sent by the client
 - [ ] `placement` matches whether the app has shared state
 - [ ] `domains` lists exact hostnames only — no wildcards, no scheme, no path
+- [ ] The new version reads what the old one stored, or `pin_installs` is set
 - [ ] Nothing a bot posts is written in a loop it could feed itself
 - [ ] `nodeloc-apps dev` is clean

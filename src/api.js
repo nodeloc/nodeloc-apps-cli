@@ -60,7 +60,7 @@ export function createClient({ site, key, username }, fetchImpl = fetch) {
       request("POST", `/apps/authoring/apps/${appId}/versions.json`, version),
     logs: (appId, limit) => request("GET", `/apps/authoring/apps/${appId}/logs.json?limit=${limit}`),
     // One request per save. It writes a draft version and aims the author's
-    // playtest at it, which is a different thing from submitting for review —
+    // playtest at it, which is a different thing from submitting a version —
     // see `playtest` in commands.js.
     pushPlaytest: (appId, version) =>
       request("POST", `/apps/authoring/apps/${appId}/push.json`, version),
@@ -79,7 +79,7 @@ function explain(status, payload) {
     case 404:
       return "Not found. Check the app slug and that you own it.";
     case 409:
-      return "This app already has a version waiting for review.";
+      return "This app already has a version waiting for review (an older site that still reviews versions).";
     case 429:
       return "Rate limited, or you have hit the app limit for your account.";
     default:

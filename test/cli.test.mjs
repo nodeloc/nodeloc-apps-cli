@@ -340,6 +340,65 @@ describe("commands", () => {
     }
   });
 
+  test("upload passes pin_installs through and prints where each host stands", async () => {
+    const dir = await scratch();
+    const cwd = process.cwd();
+    process.chdir(dir);
+
+    let submitted = null;
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/apps/authoring.json") {
+          res.end(JSON.stringify([{ id: 7, slug: "dice-roller" }]));
+        } else {
+          submitted = JSON.parse(body).version;
+          res.end(JSON.stringify({
+            version: { id: 9, version_number: 4, review_status: "approved" },
+            domains: [
+              { domain: "api.example.com", status: "approved" },
+              { domain: "maps.example.com", status: "pending" },
+              { domain: "ads.example.com", status: "rejected", note: "not needed" },
+            ],
+          }));
+        }
+      });
+    });
+    const logged = [];
+    const io = { log: (line) => logged.push(line), warn: () => {} };
+
+    try {
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      process.env.NODELOC_APPS_SITE = `http://127.0.0.1:${server.address().port}`;
+      process.env.NODELOC_APPS_API_KEY = "k";
+      process.env.NODELOC_APPS_API_USERNAME = "u";
+
+      await init(["dice-roller"], silentIo);
+      const project = path.join(dir, "dice-roller");
+      const manifest = JSON.parse(await readFile(path.join(project, "app.json"), "utf8"));
+      manifest.pin_installs = true;
+      await writeFile(path.join(project, "app.json"), JSON.stringify(manifest));
+
+      await upload([], io, project);
+
+      assert.equal(submitted.manifest.pin_installs, true);
+      const out = logged.join("\n");
+      assert.match(out, /Published v4/);
+      assert.doesNotMatch(out, /for review/);
+      assert.match(out, /maps\.example\.com: waiting for staff approval/);
+      assert.match(out, /ads\.example\.com: not approved \(not needed\)/);
+      assert.match(out, /E_HTTP_DOMAIN_DENIED/);
+    } finally {
+      server.close();
+      process.chdir(cwd);
+      delete process.env.NODELOC_APPS_SITE;
+      delete process.env.NODELOC_APPS_API_KEY;
+      delete process.env.NODELOC_APPS_API_USERNAME;
+    }
+  });
+
   test("a name given per locale creates the app with its translations", async () => {
     const dir = await scratch();
     const cwd = process.cwd();

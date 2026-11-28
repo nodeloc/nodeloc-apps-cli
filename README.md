@@ -1,8 +1,8 @@
 # nodeloc-apps
 
-在本地开发社区 app，然后提交到论坛审核发布。
+在本地开发社区 app，然后发布到论坛。
 
-app 是一个导出若干 handler 的 JS 模块，handler 跑在论坛服务端的沙箱里。这个 CLI 负责本地那一半：登录、打包、在只有你能看见的私有安装上试跑、提交审核、看日志。
+app 是一个导出若干 handler 的 JS 模块，handler 跑在论坛服务端的沙箱里。这个 CLI 负责本地那一半：登录、打包、在只有你能看见的私有安装上试跑、发布新版本、看日志。
 
 
 ## 安装
@@ -53,12 +53,12 @@ nodeloc-apps logs --limit 50
 | `init <slug> [--template counter\|race\|bot]` | 在 `./<slug>` 建项目 |
 | `dev` | 打包并检查，不上传 |
 | `playtest` | 推到私有安装，监听改动自动重推 |
-| `upload [--note "..."]` | 提交审核 |
+| `upload [--note "..."]` | 发布新版本：不审核，提交即生效，所有安装（包括已经放进帖子里的）都换到这一版；打印每个外部主机的审批状态 |
 | `logs [--limit N]` | 看每次调用的 handler、结果、耗时、错误码 |
 
 `dev` 会把相对 import 内联成单个模块，并提前拦掉服务端一定会拒的写法：缺 `render` 导出（service app 则要求至少有一个 `onTrigger`/`onSchedule`/`onFetch`）、`eval`、`node:` 内建、浏览器全局、`fetch`。
 
-沙箱没有网络，这一点不会变。要访问外部服务，handler 返回 `http.fetch` effect，由站点代为请求，结果之后作为一次单独的 `onFetch` 调用送回来——只允许 https，只允许审核批准过的精确主机名。
+沙箱没有网络，这一点不会变。要访问外部服务，handler 返回 `http.fetch` effect，由站点代为请求，结果之后作为一次单独的 `onFetch` 调用送回来——只允许 https，只允许管理人员批准过的精确主机名。代码不审核，但 `domains` 里的每个主机都要管理人员逐个批准，批准之前（试玩里也一样）请求会得到 `E_HTTP_DOMAIN_DENIED`；`upload` 和 `playtest` 会打印每个主机的状态（已批准、等批准、没有获批、已撤回）。被拒、撤回的主机再次申请也不会重新排队，请联系管理人员。
 
 ## 项目结构
 
@@ -78,9 +78,12 @@ my-game/
   "kind": "applet",        // game | applet | bot：目录和侧栏把它放在哪一栏
   "placement": "single",   // single | many
   "triggers": [],          // 唤醒 onTrigger 的站点事件
-  "domains": []            // 允许访问的精确主机名，逐个送审
+  "domains": [],           // 允许访问的精确主机名，每个都要管理人员批准
+  "pin_installs": false    // true：已经放进帖子里的不换成这一版
 }
 ```
+
+新版本一发布，这个 app 所有的安装（帖子里的、节点上和全站的机器人）都换到新版本，存的数据和设置原样保留，不重跑 `onInstall`。所以新版本要能读旧版本存下的数据；读不了时在这一版的 `app.json` 里写 `"pin_installs": true`：已经放进帖子里的保持原来的版本（重新放一次才换），新放的和机器人安装用新版本。之后的版本去掉这个字段，帖子里的会一起换过来。
 
 `surface: "service"` 是没有界面的 app——机器人。它不渲染，也没有可点的东西：由 `triggers` 里的站点事件唤醒，以自己的账号说话，并且由**管理员**把它装到全站或某个分类上，而不是由成员嵌进帖子里。这类 app 用 `--template bot` 起步。
 

@@ -106,7 +106,7 @@ export async function bundle(entryPath, { maxBytes = 512 * 1024, seen = new Set(
 
 /**
  * Checks the things the server would reject anyway, but here, before an author
- * spends a review cycle finding out.
+ * spends an upload finding out.
  */
 const KINDS = ["game", "applet", "bot"];
 
@@ -157,7 +157,7 @@ export function inspect(code, manifest = {}) {
     );
   }
   if (/\b(eval|new\s+Function)\s*\(/.test(code)) {
-    warnings.push("Uses eval or new Function. Reviewers will almost certainly reject this.");
+    warnings.push("Uses eval or new Function. Staff can suspend an app that loads code at runtime; avoid it.");
   }
   if (/\bimport\s*\(\s*["']node:/.test(code)) {
     warnings.push("Imports a node: builtin. These are blocked in the sandbox.");
