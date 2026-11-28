@@ -159,6 +159,15 @@ export function inspect(code, manifest = {}) {
       "Declares points.spend but exports no onSpend. A member's payment lands there; without it, deliver by reconciling api.points.spends() on render."
     );
   }
+  // Handing out a node flair is two halves: the app declares the "flair" scope,
+  // and the node's owner names this app on the flair. The second half cannot be
+  // checked from here; the first can, and without it every call that declares
+  // the effect is thrown away whole (E_SCOPE_DENIED).
+  if (/["']flair\.(set|clear)["']|\bapi\.flair\./.test(code) && !(manifest.scopes ?? []).includes("flair")) {
+    warnings.push(
+      'Uses node flairs (flair.set / flair.clear / api.flair) but app.json does not request the "flair" scope.'
+    );
+  }
   if (/\b(eval|new\s+Function)\s*\(/.test(code)) {
     warnings.push("Uses eval or new Function. Staff can suspend an app that loads code at runtime; avoid it.");
   }

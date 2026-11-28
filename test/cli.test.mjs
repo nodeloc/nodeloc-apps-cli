@@ -106,6 +106,14 @@ describe("inspect", () => {
     assert.equal(warnings.length, 2, "network and eval are both flagged");
   });
 
+  test("warns when node flairs are used without asking for the scope", () => {
+    const grants = `export function render() { return { effects: [{ type: "flair.set", flair_id: 1 }] } }`;
+    assert.match(inspect(grants, { scopes: ["kv"] }).warnings[0], /"flair" scope/);
+    assert.match(inspect("export async function render(ctx, api) { await api.flair.list() }").warnings[0], /"flair" scope/);
+    assert.equal(inspect(grants, { scopes: ["kv", "flair"] }).warnings.length, 0);
+    assert.equal(inspect("export function render() {}", { scopes: ["kv"] }).warnings.length, 0);
+  });
+
   test("warns when a shop has nowhere for the payment to land", () => {
     const asks =
       "export function render() { return { effects: [{ type: 'points.spend' }] } }";

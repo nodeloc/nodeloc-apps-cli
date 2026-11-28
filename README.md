@@ -60,6 +60,46 @@ nodeloc-apps logs --limit 50
 
 额度：打包后的代码最多 2 MiB（`dev` 和 `upload` 在本地就会拦，0.3.1 起；更早的版本按 512 KB 拦）。键值存储按区算，一个用户的私有区和一个安装的共享区各算各的：每个区最多 500 个键，单个值（JSON）最多 64 KiB，整个区的键和值合计最多 1 MiB。超出时这次调用的改动整批作废，错误码是 `E_INVALID_EFFECT`（单个值太大）或 `E_KV_QUOTA`（键太多，或者这个区满了）。每次调用都会把整个区读进沙箱，代码越大启动也越慢，所以够用就好。
 
+### 给成员发节点的用户标识（0.3.2 起）
+
+节点里每个成员名字旁边可以戴一个「用户标识」。以前标识只有两种发法：成员自选，或者版主手动分配。现在节点主可以把一个标识交给某个 app 发放：成员不能自选，app 按自己的规则给成员戴上（版主照样能手动分配、摘掉）。
+
+节点主这边：节点页 › 管理 › 用户标识，新建或编辑标识，「谁能使用」选「由应用发放」，填上 app 的标识（应用页地址 `/apps/` 后面那一段，要已经发布）。
+
+app 这边：`app.json` 的 `scopes` 加上 `"flair"`（普通权限，不用管理员授予），然后：
+
+| | |
+|---|---|
+| `await api.flair.list()` | 所在节点里节点主交给这个 app 发的标识，按节点主排的顺序：`[{id, text, color, style, icon}]`。没有就是 `[]` |
+| `await api.flair.current()` | 当前成员在这个节点里戴着的标识 `{id, text}`；没登录、不是成员、没戴都是 `null` |
+| `await api.flair.member()` | 当前成员是不是这个节点的成员（`true` / `false`） |
+| `{ type: "flair.set", flair_id }` | 给当前成员戴上。只能是 `api.flair.list()` 里的标识 |
+| `{ type: "flair.clear" }` | 摘掉。只摘这个 app 自己发的那种；成员戴的是别的（版主分配的、自选的）时什么都不做，也不算错 |
+
+「所在节点」由安装的位置决定：放进帖子的 app 是帖子所在的节点，装到节点上的机器人是那个节点。装在全站的机器人没有所在节点，声明了会被拒（`E_FLAIR_NO_NODE`）。对象只能是当前成员；机器人在后台（`onTrigger`）不带 `user_id` 时是触发事件的那个人，带的话只能是这次事件涉及的人。
+
+一次调用最多一条 `flair.set` / `flair.clear`。重复发成员已经戴着的那个是成功的，不占额度；一个 app 一天最多给同一个人换 10 次。平台不发通知，要提示成员就自己加一条 `ui.toast`。
+
+```js
+const DAYS = [3, 7, 14, 30, 100, 200, 365];            // 节点主按这个顺序建 7 个标识
+export async function onAction(ctx, api) {
+  const days = await checkIn(ctx, api);                // 你自己的签到逻辑，天数存在 kv 里
+  const effects = [{ type: "kv.set", key: "days", value: days }];
+  const flairs = await api.flair.list();
+  const earned = flairs[Math.min(DAYS.filter((d) => days >= d).length, flairs.length) - 1];
+  const worn = await api.flair.current();
+  const member = await api.flair.member();
+  if (earned && earned.id !== worn?.id && member) effects.push({ type: "flair.set", flair_id: earned.id });
+  return { blocks: screen(days, earned, member), state: null, effects };
+}
+```
+
+先看 `api.flair.member()` 再声明 `flair.set`：发给还没加入节点的人会被拒（`E_FLAIR_NOT_MEMBER`），而一条被拒整批作废，同一批里的签到也就没存上。不是成员时在界面上提示他先加入节点。
+
+错误码：`E_FLAIR_DENIED`（这个标识不在所在节点里、节点主没有交给这个 app，或者 `user_id` 不是这次调用涉及的人）、`E_FLAIR_NOT_MEMBER`（对方不是节点成员，平台不会替他加入）、`E_FLAIR_NO_NODE`（这个安装不在任何节点里）、`E_FLAIR_QUOTA`（今天给这个人换的次数到上限了）。
+
+`playtest` 的私有安装不在任何节点里：`api.flair.list()` 是 `[]`，声明的 `flair.set` / `flair.clear` 只校验参数、不执行，应答里多一条带 `dry_run: true` 的提示。要看真实效果，发布后放进节点里的帖子。
+
 沙箱没有网络，这一点不会变。要访问外部服务，handler 返回 `http.fetch` effect，由站点代为请求，结果之后作为一次单独的 `onFetch` 调用送回来——只允许 https，只允许管理人员批准过的精确主机名。代码不审核，但 `domains` 里的每个主机都要管理人员逐个批准，批准之前（试玩里也一样）请求会得到 `E_HTTP_DOMAIN_DENIED`；`upload` 和 `playtest` 会打印每个主机的状态（已批准、等批准、没有获批、已撤回）。被拒、撤回的主机再次申请也不会重新排队，请联系管理人员。
 
 ## 项目结构

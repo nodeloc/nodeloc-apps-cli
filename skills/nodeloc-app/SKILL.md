@@ -212,6 +212,7 @@ Reads — always `await`; the data was prefetched before the sandbox started, so
 | `api.points.balance()` | `points` |
 | `api.points.spends()` | `points.spend` — this member's purchases here, last 10 |
 | `api.post.get(id)` / `api.topic.get(id)` | `post.read` — the post and topic this run is about |
+| `api.flair.list()` / `api.flair.current()` / `api.flair.member()` | `flair` — see "Node flairs" below |
 
 Storage limits, for a member's private area and for an install's shared area alike, each counted on its own: **500 keys, 64 KiB per value (as JSON), 1 MiB for the whole area** (keys and stored values together). A write that would break one of them is refused with `E_INVALID_EFFECT` (one value too large) or `E_KV_QUOTA` (too many keys, or the area is full), and the whole batch of effects is dropped with it. Replacing a key counts only the difference, and `kv.delete` always goes through, so a full area can be emptied. Every call loads the whole area into the sandbox before the handler starts — keep it small because it is paid for on every render, not because of the limit.
 
@@ -231,6 +232,7 @@ Writes — returned as effects, validated one by one, committed in a single tran
 | `post.create` / `post.reply` | `post.write` |
 | `notify.user` | `notify` |
 | `http.fetch` | `http` |
+| `flair.set` / `flair.clear` | `flair` |
 
 ```js
 { type: "post.reply", topic_id: 481, raw: "..." }
@@ -262,6 +264,76 @@ go back into the queue when you ask again — write to staff instead. No wildcar
 
 Credentials belong in the install's `config` (an admin sets it), never in the
 bundle anyone can read.
+
+## Node flairs
+
+A node shows one **flair** — a small coloured tag — next to each member's name.
+A flair is handed out one of three ways, chosen per flair by the node's owner:
+members pick it themselves, moderators assign it by hand, or **one named app
+grants it**. The third is how a streak counter, a quiz or a contribution tracker
+puts "7 days" on somebody.
+
+It takes two halves. The app requests the ordinary `flair` scope. The node's
+owner creates the flairs (node page › Manage › User flair), chooses "Granted by an
+app" and enters this app's slug. Until the owner has done that, `api.flair.list()`
+is empty and there is nothing the app can grant — the scope alone grants nothing.
+
+| Call | Answers |
+|---|---|
+| `api.flair.list()` | Flairs in this node that the owner handed to **this app**, in the owner's order: `[{ id, text, color, style, icon }]` |
+| `api.flair.current()` | What the acting member wears in this node: `{ id, text }`, or `null` (anonymous, not a member, or wearing nothing) |
+| `api.flair.member()` | Whether the acting member has joined this node |
+
+```js
+{ type: "flair.set", flair_id: 31 }   // put it on the acting member
+{ type: "flair.clear" }               // take off what this app put on
+```
+
+**Which node** is decided by where the install is, never by the app: the node
+of the post it is embedded in, or the node a bot is installed on. A site-wide
+bot has no node (`E_FLAIR_NO_NODE`). **Who** is the member whose action woke
+this run. In `onTrigger` that is `ctx.data.user_id`; an explicit `user_id` is
+accepted only for somebody the event is about (the actor, the post's author,
+the person reported) — anyone else is `E_FLAIR_DENIED`.
+
+- `flair.set` accepts only an id from `api.flair.list()`. Anything else — another
+  node's flair, one the owner kept for moderators — is `E_FLAIR_DENIED`.
+- Setting the flair the member already wears succeeds and writes nothing, so it
+  is safe to declare on every render. It replaces whatever they wore before,
+  including one a moderator assigned.
+- `flair.clear` removes the member's flair **only if this app granted that
+  kind**. If they wear something else, or nothing, it is a no-op, not an error.
+- One `flair.set` / `flair.clear` per invocation, and at most 10 real changes a
+  day per member per app (`E_FLAIR_QUOTA`). No notification is sent; add a
+  `ui.toast` if the member should hear about it.
+- **Check `api.flair.member()` first.** A flair for somebody who has not joined
+  the node is refused with `E_FLAIR_NOT_MEMBER`, and a refused effect drops the
+  whole batch — the check-in you stored alongside it included. Tell them to join
+  instead; the platform will not join them.
+- Moderators can still assign or remove an app-granted flair by hand, and the
+  owner can take it back from the app at any time. Treat `api.flair.list()` as
+  the truth on every call; never cache ids.
+
+The streak case — count days in `kv`, grant the level they have reached:
+
+```js
+const DAYS = [3, 7, 14, 30, 100, 200, 365];   // the owner creates seven flairs in this order
+export async function onAction(ctx, api) {
+  const days = await checkIn(ctx, api);        // your own logic; the count lives in kv
+  const effects = [{ type: "kv.set", key: "days", value: days }];
+  const flairs = await api.flair.list();
+  const earned = flairs[Math.min(DAYS.filter((d) => days >= d).length, flairs.length) - 1];
+  const worn = await api.flair.current();
+  const member = await api.flair.member();
+  if (earned && earned.id !== worn?.id && member) effects.push({ type: "flair.set", flair_id: earned.id });
+  return { blocks: screen(days, earned, member), state: null, effects };
+}
+```
+
+A playtest install is not inside any node: the list is empty, and a declared
+`flair.set` / `flair.clear` is checked for shape and then dropped, with a
+`{ type: "ui.toast", dry_run: true }` note in the reply saying so. To see it for
+real, publish and embed the app in a post inside a node.
 
 ## Points: awards and sales
 
@@ -392,6 +464,10 @@ Run `dev` after every change — it catches what the server would reject anyway 
 | `E_POST_DENIED` | The app's own account may not post there |
 | `E_POST_QUOTA` / `E_POST_TOPIC_QUOTA` | The day's posts are spent |
 | `E_NOTIFY_DENIED` | Notifying somebody this run is not acting for |
+| `E_FLAIR_DENIED` | That flair is not in this node, was not handed to this app, or the `user_id` is not somebody this run is about |
+| `E_FLAIR_NOT_MEMBER` | The member has not joined the node; check `api.flair.member()` before declaring |
+| `E_FLAIR_NO_NODE` | The install is not inside a node (a site-wide bot) |
+| `E_FLAIR_QUOTA` | Too many flair changes for that member today |
 | `E_HTTP_DOMAIN_DENIED` | That host is not approved for this app (pending, rejected or revoked) |
 
 ## Checklist before upload
